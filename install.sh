@@ -112,7 +112,7 @@ docker compose build web
 docker compose up -d --wait db
 docker compose run --rm --no-deps migrate
 docker compose run --rm --no-deps web python manage.py createowner -- "$owner"
-docker compose up -d
+docker compose up -d --wait
 docker compose ps
 public_url="$(sed -n 's/^PUBLIC_URL=//p' .env)"
 printf 'Store URL: %s\n' "$public_url"

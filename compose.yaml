@@ -47,6 +47,19 @@ services:
       - "host.docker.internal:host-gateway"
     volumes:
       - private-media:/app/private-media
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import os, urllib.request;
+          host = os.environ["DJANGO_ALLOWED_HOSTS"].split(",")[0];
+          request = urllib.request.Request("http://127.0.0.1:8000/login/", headers={"Host": host});
+          urllib.request.urlopen(request, timeout=3).close()
+      interval: 5s
+      timeout: 4s
+      retries: 12
 
   worker:
     <<: *app

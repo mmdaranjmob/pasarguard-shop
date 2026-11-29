@@ -10,6 +10,7 @@ COPY --chown=store:store store/ store/
 RUN chmod -R u+rX store manage.py \
     && mkdir -p /app/private-media \
     && chown store:store /app/private-media \
-    && DJANGO_SECRET_KEY=build-only POSTGRES_HOST=localhost POSTGRES_PASSWORD=build-only python manage.py collectstatic --noinput
+    && DJANGO_SECRET_KEY=build-only POSTGRES_HOST=localhost POSTGRES_PASSWORD=build-only python manage.py collectstatic --noinput \
+    && chmod -R a+rX /app/staticfiles
 USER store
 CMD ["gunicorn", "store.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "3", "--timeout", "60"]
