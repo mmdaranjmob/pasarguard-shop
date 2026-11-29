@@ -10,8 +10,11 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from . import domain, pasarguard, telegram
+from . import agent_sync, domain, pasarguard, telegram
 from .models import Account, Ledger, Operation, PaymentSettings, Plan, Service, TopUp
+
+
+RESELLER_ROLE = {"id": 7, "name": "Shop reseller", "is_owner": False, "permissions": {"users": {"read": {"scope": 1}}}}
 
 
 class StoreFlowTests(TestCase):
@@ -21,7 +24,7 @@ class StoreFlowTests(TestCase):
         cls.rep = User.objects.create_user("reza", password="Agent-only-pass123")
         cls.other = User.objects.create_user("mina", password="Other-agent-pass123")
         Account.objects.create(user=cls.owner)
-        cls.account = Account.objects.create(user=cls.rep)
+        cls.account = Account.objects.create(user=cls.rep, panel_admin_id=31)
         Account.objects.create(user=cls.other)
         cls.plan = Plan.objects.create(name="پلن آزمایشی", price=100, gib=5, days=30,
                                        group_ids=[2, 4], extra_gib_price=20, reset_price=5)
@@ -72,11 +75,17 @@ class StoreFlowTests(TestCase):
                  "used_traffic": domain.GIB, "status": "active", "subscription_url": "/sub/test"}
 
         def panel_response(method, path, **kwargs):
+            if path == "/api/admins":
+                self.assertEqual(kwargs["params"]["ids"], [31])
+                return {"admins": [{"id": 31, "username": "reza", "status": "active"}]}
             if "/by-username/" in path:
                 raise pasarguard.PanelError("missing", 404)
             if path == "/api/user":
                 self.assertEqual(kwargs["json"]["group_ids"], [2, 4])
-            if method == "PUT" and path.endswith("/disabled"):
+            if path.endswith("/set_owner"):
+                self.assertEqual(kwargs["params"], {"admin_username": "reza"})
+                state["admin"] = {"id": 31, "username": "reza"}
+            elif method == "PUT" and path.endswith("/disabled"):
                 state["status"] = "disabled" if kwargs["json"]["disabled"] else "active"
             elif method == "PUT":
                 state.update(kwargs["json"])
@@ -86,6 +95,8 @@ class StoreFlowTests(TestCase):
 
         request.side_effect = panel_response
         domain.process_operation(domain.claim_operation())
+        service.refresh_from_db()
+        self.assertTrue(service.panel_owner_synced)
         self.account.refresh_from_db()
         self.assertEqual(self.account.balance, 400)
         url = reverse("service", args=[service.pk])
@@ -151,6 +162,146 @@ class StoreFlowTests(TestCase):
         self.account.refresh_from_db()
         self.assertEqual(self.account.balance, 400)
         request.assert_called_once()
+
+    @patch("store.pasarguard.request")
+    def test_owner_creates_native_and_local_agent_and_native_status_syncs(self, api):
+        native = {"id": 55, "username": "new-agent", "role": RESELLER_ROLE, "status": "active"}
+        password = "Store-Safe!4567"
+
+        def response(method, path, **kwargs):
+            if path == "/api/admin-roles":
+                return {"roles": [RESELLER_ROLE, {**RESELLER_ROLE, "id": 1, "is_owner": True}], "total": 2}
+            if path == "/api/admins":
+                return {"admins": [native] if "ids" in kwargs["params"] else []}
+            if method == "POST" and path == "/api/admin":
+                self.assertEqual(kwargs["json"]["role_id"], 7)
+                self.assertEqual(kwargs["json"]["username"], native["username"])
+                self.assertEqual(kwargs["json"]["password"], password)
+                self.assertTrue(kwargs["json"]["note"].startswith("pasarguard-shop:"))
+                return native
+            if method == "PUT" and path == "/api/admin/by-id/55":
+                native.update(kwargs["json"])
+                return native
+            self.fail(f"Unexpected API path {method} {path}")
+
+        api.side_effect = response
+        url = reverse("agent_create")
+        self.client.force_login(self.rep)
+        self.assertEqual(self.client.post(url, {}).status_code, 403)
+        self.client.force_login(self.owner)
+        data = {"username": native["username"], "password1": password, "password2": password}
+        self.assertContains(self.client.post(url, {**data, "role_id": 1}), "انتخاب")
+        self.assertFalse(Account.objects.filter(user__username=native["username"]).exists())
+        self.assertEqual(self.client.post(url, {**data, "role_id": 7}).status_code, 302)
+        account = Account.objects.get(user__username=native["username"])
+        self.assertEqual(account.panel_admin_id, native["id"])
+        self.assertTrue(account.user.check_password(password))
+        status_url = reverse("agent_status", args=[account.pk])
+        self.assertEqual(self.client.post(status_url, {"active": "0"}).status_code, 302)
+        self.assertEqual(native["status"], "disabled")
+        account.user.refresh_from_db()
+        self.assertFalse(account.user.is_active)
+        native["status"] = "active"
+        agent_sync.refresh_statuses()
+        account.user.refresh_from_db()
+        self.assertTrue(account.user.is_active)
+        password = "Brand-New!4551"
+        self.assertEqual(self.client.post(reverse("agent_password", args=[account.pk]), {
+            "new_password1": password, "new_password2": password,
+        }).status_code, 302)
+        account.user.refresh_from_db()
+        self.assertTrue(account.user.check_password(password))
+        self.assertEqual(native["password"], password)
+
+    @patch("store.pasarguard.request")
+    def test_existing_agent_link_preserves_wallet_and_can_assign_legacy_service(self, api):
+        account = Account.objects.get(user=self.other)
+        account.balance = 400
+        account.save(update_fields=["balance"])
+        service = Service.objects.create(account=account, plan=self.plan, name="قدیمی", remote_id=44, remote_username="ps_legacy")
+        user = {"id": 44, "username": "ps_legacy", "admin": {"id": 2}}
+        native = {"id": 55, "username": "mina", "role": RESELLER_ROLE, "status": "active"}
+
+        def response(method, path, **kwargs):
+            if path == "/api/admins":
+                return {"admins": [native]}
+            if path == "/api/user/by-id/44/set_owner":
+                self.assertEqual(kwargs["params"], {"admin_username": "mina"})
+                user["admin"] = {"id": 55}
+            return user
+
+        api.side_effect = response
+        self.client.force_login(self.owner)
+        url = reverse("agent_link", args=[account.pk])
+        self.assertEqual(self.client.post(url, {"action": "link"}).status_code, 302)
+        self.assertEqual(domain.queue_owner_sync(self.owner, account.pk), 1)
+        self.assertEqual(domain.queue_owner_sync(self.owner, account.pk), 0)
+        domain.process_operation(domain.claim_operation())
+        account.refresh_from_db()
+        service.refresh_from_db()
+        self.assertEqual(account.panel_admin_id, 55)
+        self.assertEqual(account.balance, 400)
+        self.assertTrue(service.panel_owner_synced)
+
+    @patch("store.pasarguard.request")
+    def test_connect_local_agent_recovers_remote_creation_when_response_was_lost(self, api):
+        account = Account.objects.get(user=self.other)
+        native = {"id": 55, "username": "mina", "role": RESELLER_ROLE, "status": "active"}
+        password = "Store-Safe!4567"
+
+        def response(method, path, **kwargs):
+            if path == "/api/admins":
+                return {"admins": [native] if "note" in native else []}
+            if method == "POST":
+                native["note"] = kwargs["json"]["note"]
+                raise pasarguard.PanelError("timeout")
+            self.assertEqual(path, "/api/admin/by-id/55")
+            return native
+
+        api.side_effect = response
+        with self.assertRaises(pasarguard.PanelError):
+            agent_sync.provision(account.pk, 7, password)
+        agent_sync.provision(account.pk, 7, password)
+        account.refresh_from_db()
+        self.assertEqual(account.panel_admin_id, 55)
+        self.assertEqual(sum(call.args[0] == "POST" for call in api.call_args_list), 1)
+
+    @patch("store.pasarguard.request")
+    def test_failed_ownership_assignment_keeps_purchase_for_idempotent_review(self, api):
+        self.account.balance = 500
+        self.account.save(update_fields=["balance"])
+        service = domain.queue_create(self.rep, self.plan.pk, "نام", uuid4())
+        state = {"id": 88, "username": service.remote_username, "admin": {"id": 2}}
+        created = False
+        can_assign = False
+
+        def response(method, path, **kwargs):
+            nonlocal created
+            if path == "/api/admins":
+                return {"admins": [{"id": 31, "username": "reza", "status": "active"}]}
+            if "/by-username/" in path and not created:
+                raise pasarguard.PanelError("missing", 404)
+            if method == "POST" and path == "/api/user":
+                self.assertFalse(created)
+                created = True
+            if path.endswith("/set_owner"):
+                if not can_assign:
+                    raise pasarguard.PanelError("denied", 403)
+                state["admin"] = {"id": 31}
+            return state
+
+        api.side_effect = response
+        domain.process_operation(domain.claim_operation())
+        operation = service.operation_set.get()
+        self.assertEqual(operation.status, Operation.Status.REVIEW)
+        self.account.refresh_from_db()
+        self.assertEqual(self.account.balance, 400)
+        can_assign = True
+        domain.resolve_operation(self.owner, operation, Operation.Status.DONE)
+        service.refresh_from_db()
+        self.assertTrue(service.panel_owner_synced)
+        self.assertEqual(service.remote_id, 88)
+        self.assertEqual(Ledger.objects.filter(account=self.account).count(), 1)
 
     @override_settings(TELEGRAM_BOT_TOKEN="123:sample-token", TELEGRAM_BOT_USERNAME="shop_testbot")
     def test_linked_telegram_sign_in_and_revocation(self):

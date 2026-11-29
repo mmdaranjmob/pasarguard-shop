@@ -73,3 +73,65 @@ def find_created(username):
             return None
         raise
     return validate_created(data, username)
+
+
+def readonly_reseller_role(role):
+    if not isinstance(role, dict) or role.get("is_owner") is not False:
+        return False
+    permissions = role.get("permissions")
+    if not isinstance(permissions, dict):
+        return False
+    users = permissions.get("users")
+    if not isinstance(users, dict) or users.get("read") != {"scope": 1}:
+        return False
+    for resource, actions in permissions.items():
+        if actions is not None and not isinstance(actions, dict):
+            return False
+        for action, value in (actions or {}).items():
+            if value in (None, False, {"scope": 0}):
+                continue
+            if resource == "users" and action in {"read", "read_simple"} and value == {"scope": 1}:
+                continue
+            if resource == "groups" and action in {"read", "read_simple"} and value is True:
+                continue
+            return False
+    return True
+
+
+def reseller_roles():
+    roles = []
+    offset = 0
+    while True:
+        result = request("GET", "/api/admin-roles", params={"limit": 100, "offset": offset})
+        page = result.get("roles")
+        if not isinstance(page, list) or not isinstance(result.get("total"), int):
+            raise PanelError("پاسارگارد فهرست نقش‌های معتبر را برنگرداند.")
+        roles.extend((role["id"], role["name"]) for role in page if readonly_reseller_role(role)
+                     and type(role.get("id")) is int and isinstance(role.get("name"), str))
+        offset += len(page)
+        if offset >= result["total"]:
+            return roles
+        if not page:
+            raise PanelError("فهرست نقش‌های پاسارگارد ناقص است.")
+
+
+def admins(**params):
+    result = request("GET", "/api/admins", params={"limit": 100, **params})
+    items = result.get("admins")
+    if not isinstance(items, list) or any(not isinstance(item, dict) for item in items):
+        raise PanelError("پاسارگارد فهرست نماینده‌ها را برنگرداند.")
+    return items
+
+
+def matching_admin(account):
+    items = admins(ids=[account.panel_admin_id])
+    if len(items) != 1:
+        raise PanelError("حساب متصل نماینده در پاسارگارد پیدا نشد.", 404)
+    return validate_admin(items[0], account.user.username, account.panel_admin_id)
+
+
+def validate_admin(data, username, admin_id=None):
+    if (data.get("username") != username or type(data.get("id")) is not int or data["id"] <= 0
+            or (admin_id is not None and data["id"] != admin_id)):
+        raise PanelError("مشخصات حساب نماینده در پاسخ پاسارگارد مطابقت ندارد.")
+    return data

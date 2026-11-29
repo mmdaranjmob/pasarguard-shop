@@ -3,6 +3,14 @@
 <div class="inline"><a class="button" href="{% url 'agent_password' account.pk %}">تنظیم رمز</a><form method="post" action="{% url 'agent_status' account.pk %}">{% csrf_token %}
 {% if account.user.is_active %}<button class="danger" name="active" value="0">تعلیق حساب</button>{% else %}<button name="active" value="1">فعال‌سازی حساب</button>{% endif %}
 </form></div></header>
+<section class="panel form-panel"><h2>اتصال به پاسارگارد</h2>
+{% if account.panel_admin_id %}
+<p>حساب نماینده متصل است. شناسه در پاسارگارد {{ account.panel_admin_id|number }}</p>
+<form method="post" action="{% url 'agent_services_sync' account.pk %}">{% csrf_token %}<button type="submit">انتساب سرویس‌های قبلی به نماینده</button></form>
+{% else %}
+<p>این نماینده در انتظار اتصال به پاسارگارد است.</p>
+<a class="button primary" href="{% url 'agent_link' account.pk %}">اتصال به پاسارگارد</a>
+{% endif %}</section>
 <section class="panel form-panel"><h2>اصلاح موجودی</h2><p>برای کم کردن موجودی، مبلغ منفی وارد کن.</p><form method="post">{% csrf_token %}{{ form.as_div }}<button class="primary">ثبت اصلاح</button></form></section>
 {% include "topup_table.html" %}{% include "ledger.html" %}
 {% endblock %}

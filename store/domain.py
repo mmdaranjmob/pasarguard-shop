@@ -84,6 +84,9 @@ def queue_create(actor, plan_id, name, request_id, account_id=None, terms=None):
         if previous.requested_by_id != actor.pk or previous.kind != Operation.Kind.CREATE:
             raise DomainError("شناسه درخواست معتبر نیست.")
         return previous.service
+    if account.user_id != actor.pk or not actor.is_superuser:
+        if not account.panel_admin_id:
+            raise DomainError("نماینده هنوز به حسابش در پاسارگارد متصل نشده است.")
     plan = Plan.objects.select_for_update().filter(pk=plan_id, active=True).first()
     if plan is None:
         raise DomainError("این پلن دیگر قابل خرید نیست.")
@@ -143,6 +146,8 @@ def live_service(service):
     data = panel.user(service.remote_id)
     if data.get("username") != service.remote_username:
         raise panel.PanelError("شناسه و نام سرویس در پاسارگارد مطابقت ندارند.", 409)
+    if service.panel_owner_synced and (data.get("admin") or {}).get("id") != service.account.panel_admin_id:
+        raise panel.PanelError("مالک این سرویس در پاسارگارد تغییر کرده است.", 409)
     return data
 
 
@@ -167,14 +172,49 @@ def verify_result(data, service):
     return data
 
 
+def assign_service_owner(data, account):
+    if not account.panel_admin_id or (data.get("admin") or {}).get("id") == account.panel_admin_id:
+        return
+    try:
+        panel.matching_admin(account)
+        updated = panel.request("PUT", f"/api/user/by-id/{data['id']}/set_owner",
+                                params={"admin_username": account.user.username})
+        panel.validate_created(updated, data["username"])
+        if updated["id"] != data["id"] or (updated.get("admin") or {}).get("id") != account.panel_admin_id:
+            raise panel.PanelError("پاسارگارد انتساب سرویس به نماینده را تأیید نکرد.")
+    except panel.PanelError as exc:
+        # The service exists by this point. Keep the purchase in review until ownership can be reconciled.
+        raise panel.PanelError(f"انتساب سرویس به نماینده: {exc}") from exc
+
+
+@transaction.atomic
+def queue_owner_sync(actor, account_id):
+    account = Account.objects.select_for_update().get(pk=account_id, user__is_superuser=False)
+    if not account.panel_admin_id:
+        raise DomainError("ابتدا نماینده را به پاسارگارد متصل کن.")
+    services = Service.objects.filter(account=account, remote_id__isnull=False, panel_owner_synced=False)
+    service_ids = services.exclude(operation__status__in=PENDING).values_list("id", flat=True)
+    operations = [Operation(service_id=key, requested_by=actor, request_id=uuid4(),
+                            kind=Operation.Kind.SYNC_OWNER) for key in service_ids]
+    Operation.objects.bulk_create(operations)
+    return len(operations)
+
+
 def apply_operation(op, service):
     kind = op.kind
     if kind == Operation.Kind.CREATE:
         existing = panel.find_created(service.remote_username)
-        if existing:
-            return existing["id"]
-        data = panel.request("POST", "/api/user", json=op.payload)
-        return panel.validate_created(data, service.remote_username)["id"]
+        account = service.account
+        if existing is None:
+            if account.panel_admin_id and (not account.user.is_active or panel.matching_admin(account).get("status") != "active"):
+                raise DomainError("حساب نماینده در پاسارگارد فعال نیست.")
+            existing = panel.validate_created(panel.request("POST", "/api/user", json=op.payload), service.remote_username)
+        assign_service_owner(existing, account)
+        return existing["id"]
+
+    if kind == Operation.Kind.SYNC_OWNER:
+        assign_service_owner(live_service(service), service.account)
+        return None
 
     if kind == Operation.Kind.RESET and op.attempts > 1:
         raise panel.PanelError("برای جلوگیری از ریست دوباره، نتیجه ریست قبلی باید بررسی شود.")
@@ -213,9 +253,15 @@ def finish_operation(key, expected, result, detail="", remote_id=None, actor=Non
         return False
     if result == Operation.Status.FAILED and op.cost:
         wallet_change(account, op.cost, actor or op.requested_by, f"بازگشت هزینه عملیات شماره {op.pk}", refund=True)
+    fields = []
     if remote_id:
         service.remote_id = remote_id
-        service.save(update_fields=["remote_id"])
+        fields.append("remote_id")
+    if result == Operation.Status.DONE and op.kind in (Operation.Kind.CREATE, Operation.Kind.SYNC_OWNER) and account.panel_admin_id:
+        service.panel_owner_synced = True
+        fields.append("panel_owner_synced")
+    if fields:
+        service.save(update_fields=fields)
     op.status = result
     op.detail = detail
     op.save(update_fields=["status", "detail", "updated_at"])
@@ -247,7 +293,10 @@ def resolve_operation(actor, op, resolution):
         if bool(existing) != (resolution == Operation.Status.DONE):
             raise DomainError("نتیجه انتخاب‌شده با وضعیت سرویس در پاسارگارد مطابقت ندارد.")
         if existing:
+            assign_service_owner(existing, op.service.account)
             remote_id = existing["id"]
+    if op.kind == Operation.Kind.SYNC_OWNER and resolution == Operation.Status.DONE:
+        assign_service_owner(live_service(op.service), op.service.account)
     result = "تأیید نتیجه توسط مالک" if resolution == Operation.Status.DONE else "رد نتیجه توسط مالک"
     if not finish_operation(op.pk, Operation.Status.REVIEW, resolution, f"{result} ({actor.username})", remote_id, actor):
         raise DomainError("عملیات قبلاً بررسی شده است.")

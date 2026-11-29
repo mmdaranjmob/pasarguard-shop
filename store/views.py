@@ -4,10 +4,11 @@ from uuid import uuid4
 
 from django.conf import settings
 from django.contrib import messages
-from django.contrib.auth import login
+from django.contrib.auth import login, update_session_auth_hash
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.forms import SetPasswordForm
 from django.contrib.auth.models import User
+from django.contrib.auth.views import PasswordChangeView
 from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
 from django.db.models import Case, Value, When
@@ -16,9 +17,10 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_POST
 
-from . import domain, pasarguard, telegram
+from . import agent_sync, domain, pasarguard, telegram
 from .forms import (
-    ActionForm, AdjustWalletForm, AgentCreateForm, BuyForm, PaymentForm, PlanForm, ReviewTopUpForm, TopUpForm,
+    SERVICE_ACTIONS, ActionForm, AdjustWalletForm, AgentCreateForm, AgentSyncForm, BuyForm, PaymentForm, PlanForm,
+    ReviewTopUpForm, TopUpForm, validate_password_field,
 )
 from .models import Account, Ledger, Operation, PaymentSettings, Plan, TopUp
 
@@ -138,7 +140,7 @@ def service(request, key):
                 url = candidate
     return render(request, "service.html", {
         "service": service, "ops": ops, "pending": pending, "live": live, "form": form,
-        "remote_error": error, "subscription": url, "operation_kinds": Operation.Kind.choices[1:],
+        "remote_error": error, "subscription": url, "operation_kinds": SERVICE_ACTIONS,
     })
 
 
@@ -244,17 +246,34 @@ def agents(request):
 @owner_required
 def agent_create(request):
     form = AgentCreateForm(request.POST or None)
-    if request.method == "POST" and form.is_valid():
+    error = load_agent_roles(form)
+    if request.method == "POST" and not error and form.is_valid():
         try:
             with transaction.atomic():
                 user = form.save()
-                Account.objects.create(user=user)
+                account = Account.objects.create(user=user)
         except IntegrityError:
             form.add_error("username", "این نام کاربری قبلاً ثبت شده است.")
         else:
-            messages.success(request, "حساب نماینده ساخته شد.")
-            return redirect("agents")
-    return render(request, "form.html", {"title": "نماینده جدید", "form": form})
+            try:
+                agent_sync.provision(account.pk, form.cleaned_data["role_id"], form.cleaned_data["password1"])
+            except pasarguard.PanelError as exc:
+                messages.error(request, f"نماینده در فروشگاه ذخیره شد. اتصال پاسارگارد کامل نشد. {exc}")
+            else:
+                messages.success(request, "حساب نماینده در فروشگاه و پاسارگارد ساخته شد.")
+            return redirect("agent", key=account.pk)
+    return render(request, "form.html", {"title": "نماینده جدید", "form": form, "error": error})
+
+
+def load_agent_roles(form):
+    try:
+        roles = pasarguard.reseller_roles()
+    except pasarguard.PanelError as exc:
+        return f"دریافت نقش‌های پاسارگارد انجام نشد. {exc} مجوز admin_roles.read را بررسی کن."
+    form.fields["role_id"].choices = roles
+    if not roles:
+        return "در پاسارگارد یک نقش بساز که فقط اجازه مشاهده کاربران خودش (Own) را داشته باشد."
+    return ""
 
 
 @owner_required
@@ -278,9 +297,11 @@ def agent(request, key):
 @owner_required
 @require_POST
 def agent_status(request, key):
-    agent = get_object_or_404(User, account__pk=key, is_superuser=False)
-    agent.is_active = request.POST.get("active") == "1"
-    agent.save(update_fields=["is_active"])
+    get_object_or_404(Account, pk=key, user__is_superuser=False)
+    try:
+        agent_sync.change_status(key, request.POST.get("active") == "1")
+    except pasarguard.PanelError as exc:
+        messages.error(request, str(exc))
     return redirect("agent", key=key)
 
 
@@ -289,10 +310,71 @@ def agent_password(request, key):
     agent = get_object_or_404(User, account__pk=key, is_superuser=False)
     form = SetPasswordForm(agent, request.POST or None)
     if request.method == "POST" and form.is_valid():
-        form.save()
-        messages.success(request, "رمز نماینده تغییر کرد.")
-        return redirect("agent", key=key)
+        if save_agent_password(form, agent.account):
+            messages.success(request, "رمز نماینده تغییر کرد.")
+            return redirect("agent", key=key)
     return render(request, "form.html", {"title": "تنظیم رمز نماینده", "form": form})
+
+
+def save_agent_password(form, account):
+    if account.panel_admin_id:
+        validate_password_field(form, form.cleaned_data, "new_password2")
+        if form.errors:
+            return None
+    try:
+        return agent_sync.change_password(account.pk, form.cleaned_data["new_password2"])
+    except pasarguard.PanelError as exc:
+        form.add_error(None, str(exc))
+        return None
+
+
+class StorePasswordChangeView(PasswordChangeView):
+    def form_valid(self, form):
+        updated_user = save_agent_password(form, self.request.user.account)
+        if updated_user is None:
+            return self.form_invalid(form)
+        update_session_auth_hash(self.request, updated_user)
+        return redirect(self.get_success_url())
+
+
+@owner_required
+def agent_link(request, key):
+    account = get_object_or_404(Account.objects.select_related("user"), pk=key, user__is_superuser=False)
+    if account.panel_admin_id:
+        return redirect("agent", key=key)
+    form = AgentSyncForm(account.user, request.POST or None)
+    if request.method == "POST" and request.POST.get("action") == "link":
+        try:
+            agent_sync.link_existing(key)
+        except (pasarguard.PanelError, IntegrityError) as exc:
+            detail = str(exc) if isinstance(exc, pasarguard.PanelError) else "این حساب قبلاً به نماینده دیگری متصل شده است."
+            messages.error(request, detail)
+            return redirect("agent_link", key=key)
+        messages.success(request, "حساب موجود نماینده در پاسارگارد متصل شد.")
+        return redirect("agent", key=key)
+    error = load_agent_roles(form)
+    if request.method == "POST" and not error and form.is_valid():
+        try:
+            agent_sync.provision(key, form.cleaned_data["role_id"], form.cleaned_data["new_password2"])
+        except pasarguard.PanelError as exc:
+            form.add_error(None, str(exc))
+        else:
+            messages.success(request, "حساب نماینده در پاسارگارد متصل شد.")
+            return redirect("agent", key=key)
+    return render(request, "agent_link.html", {"account": account, "form": form, "error": error})
+
+
+@owner_required
+@require_POST
+def agent_services_sync(request, key):
+    get_object_or_404(Account, pk=key, user__is_superuser=False)
+    try:
+        count = domain.queue_owner_sync(request.user, key)
+    except domain.DomainError as exc:
+        messages.error(request, str(exc))
+    else:
+        messages.success(request, f"{count} سرویس برای انتساب به نماینده در صف قرار گرفت.")
+    return redirect("agent", key=key)
 
 
 @login_required

@@ -7,7 +7,7 @@ urlpatterns = [
     path("", views.dashboard, name="dashboard"),
     path("login/", auth_views.LoginView.as_view(template_name="login.html"), name="login"),
     path("logout/", auth_views.LogoutView.as_view(), name="logout"),
-    path("password/", auth_views.PasswordChangeView.as_view(
+    path("password/", views.StorePasswordChangeView.as_view(
         template_name="password.html", success_url="/profile/"), name="password"),
     path("profile/", views.profile, name="profile"),
     path("miniapp/", views.miniapp, name="miniapp"),
@@ -28,5 +28,7 @@ urlpatterns = [
     path("agents/new/", views.agent_create, name="agent_create"),
     path("agents/<int:key>/", views.agent, name="agent"),
     path("agents/<int:key>/password/", views.agent_password, name="agent_password"),
+    path("agents/<int:key>/link/", views.agent_link, name="agent_link"),
+    path("agents/<int:key>/sync-services/", views.agent_services_sync, name="agent_services_sync"),
     path("agents/<int:key>/status/", views.agent_status, name="agent_status"),
 ]

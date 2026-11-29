@@ -1,5 +1,7 @@
+import re
+
 from django import forms
-from django.contrib.auth.forms import UserCreationForm
+from django.contrib.auth.forms import SetPasswordForm, UserCreationForm
 from django.contrib.auth.models import User
 
 from .domain import MAX_GIB, MAX_MONEY
@@ -7,10 +9,40 @@ from .models import Account, Operation, PaymentSettings, Plan, TopUp
 
 
 class AgentCreateForm(UserCreationForm):
+    role_id = forms.TypedChoiceField(label="نقش در پاسارگارد", coerce=int)
+
     class Meta(UserCreationForm.Meta):
         model = User
         fields = ["username"]
         labels = {"username": "نام کاربری"}
+
+    def clean_username(self):
+        username = super().clean_username()
+        if len(username) > 34:
+            raise forms.ValidationError("نام کاربری پاسارگارد حداکثر ۳۴ نویسه است.")
+        return username
+
+    def clean(self):
+        data = super().clean()
+        validate_password_field(self, data, "password2")
+        return data
+
+
+class AgentSyncForm(SetPasswordForm):
+    role_id = forms.TypedChoiceField(label="نقش در پاسارگارد", coerce=int)
+
+    def clean(self):
+        data = super().clean()
+        validate_password_field(self, data, "new_password2")
+        return data
+
+
+def validate_password_field(form, data, field):
+    password = data.get(field)
+    if password and (len(password) < 12 or len(password.encode()) > 72 or '"' in password
+                     or any(len(re.findall(pattern, password)) < 2 for pattern in (r"\d", r"[A-Z]", r"[a-z]"))
+                     or not any(character in "!@#$%^&*()-_=+[]{}|;:,.<>?/~`" for character in password)):
+        form.add_error(field, "رمز پاسارگارد باید دست‌کم ۱۲ نویسه، دو رقم، دو حرف بزرگ و دو حرف کوچک لاتین و یک علامت داشته باشد. حداکثر ۷۲ بایت و بدون گیومه دوتایی.")
 
 
 class PlanForm(forms.ModelForm):
@@ -90,13 +122,19 @@ class BuyForm(forms.Form):
             del self.fields["account"]
         else:
             field = self.fields["account"]
-            field.queryset = Account.objects.filter(user__is_active=True, user__is_superuser=False).select_related("user")
+            field.queryset = Account.objects.filter(
+                user__is_active=True, user__is_superuser=False, panel_admin_id__isnull=False,
+            ).select_related("user")
             field.empty_label = "حساب مالک (بدون هزینه)"
             field.help_text = "اگر نماینده انتخاب شود، قیمت پلن از کیف پول همان نماینده کسر می‌شود."
 
 
+SERVICE_ACTIONS = [(kind, label) for kind, label in Operation.Kind.choices
+                   if kind not in (Operation.Kind.CREATE, Operation.Kind.SYNC_OWNER)]
+
+
 class ActionForm(forms.Form):
-    kind = forms.ChoiceField(choices=Operation.Kind.choices[1:])
+    kind = forms.ChoiceField(choices=SERVICE_ACTIONS)
     gib = forms.IntegerField(required=False, min_value=1, max_value=MAX_GIB)
     rates = forms.CharField(max_length=32, widget=forms.HiddenInput)
     request_id = forms.UUIDField(widget=forms.HiddenInput)

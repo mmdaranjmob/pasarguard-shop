@@ -7,6 +7,9 @@ class Account(models.Model):
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     balance = models.BigIntegerField(default=0)
     telegram_id = models.BigIntegerField(null=True, unique=True)
+    panel_admin_id = models.PositiveBigIntegerField(null=True, unique=True)
+    panel_link_nonce = models.UUIDField(null=True, editable=False)
+    panel_status_checked_at = models.DateTimeField(null=True)
 
     def __str__(self):
         return self.user.username
@@ -57,6 +60,7 @@ class Service(models.Model):
     name = models.CharField(max_length=100)
     remote_id = models.PositiveBigIntegerField(null=True, unique=True)
     remote_username = models.CharField(max_length=32, unique=True)
+    panel_owner_synced = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
 
@@ -68,6 +72,7 @@ class Operation(models.Model):
         RESET = "reset", "ریست مصرف"
         DISABLE = "disable", "غیرفعال‌سازی"
         ENABLE = "enable", "فعال‌سازی"
+        SYNC_OWNER = "sync_owner", "انتساب به نماینده در پاسارگارد"
 
     class Status(models.TextChoices):
         QUEUED = "queued", "در صف"

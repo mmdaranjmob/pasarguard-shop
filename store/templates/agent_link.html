@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block content %}
+<header class="page-header"><div><h1>اتصال به پاسارگارد</h1><p><bdi>{{ account.user.username }}</bdi></p></div></header>
+<section class="panel form-panel"><h2>ساخت حساب در پاسارگارد</h2>
+{% if error %}<p class="notice error">{{ error }}</p>{% else %}
+<p>رمز جدید برای ورود به فروشگاه و پنل اصلی استفاده می‌شود.</p>
+<form method="post">{% csrf_token %}{{ form.as_div }}<button class="primary" name="action" value="create">ساخت و اتصال حساب</button></form>
+{% endif %}</section>
+<section class="panel form-panel"><h2>اتصال حساب موجود</h2>
+<p>اگر این نماینده در پاسارگارد هم حساب هم‌نام دارد، ابتدا هویت و نقش آن حساب را بررسی کن. بعد اتصال را ثبت کن.</p>
+<form method="post">{% csrf_token %}<button name="action" value="link">اتصال حساب هم‌نام</button></form></section>
+{% endblock %}
