@@ -1,0 +1,8 @@
+{% extends "base.html" %}{% load store_format %}
+{% block content %}<header class="page-header"><h1>پلن‌ها</h1>{% if user.is_superuser %}<a class="button primary" href="{% url 'plan_create' %}">ایجاد پلن</a>{% endif %}</header>
+<div class="cards">{% for plan in plans %}<article class="panel plan">
+<div class="section-header"><h2>{{ plan.name }}</h2>{% if not plan.active %}<span class="badge">غیرفعال</span>{% endif %}</div>
+<p class="price">{{ plan.price|number }} <small>تومان</small></p>
+<dl><div><dt>حجم</dt><dd>{{ plan.gib|number }} گیگابایت</dd></div><div><dt>مدت</dt><dd>{{ plan.days|number }} روز</dd></div><div><dt>هر گیگ اضافه</dt><dd>{{ plan.extra_gib_price|number }} تومان</dd></div><div><dt>ریست مصرف</dt><dd>{{ plan.reset_price|number }} تومان</dd></div>{% if user.is_superuser %}<div><dt>شناسه گروه‌ها</dt><dd>{{ plan.group_ids|join:"، " }}</dd></div>{% endif %}</dl>
+{% if user.is_superuser %}<a class="button" href="{% url 'plan_edit' plan.pk %}">ویرایش</a>{% if plan.active %} <a class="button" href="{% url 'buy' plan.pk %}">ساخت سرویس</a>{% endif %}{% elif plan.active %}<a class="button primary" href="{% url 'buy' plan.pk %}">خرید پلن</a>{% endif %}
+</article>{% empty %}<p class="empty">پلنی برای نمایش وجود ندارد.</p>{% endfor %}</div>{% endblock %}

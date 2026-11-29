@@ -1,0 +1,37 @@
+{% load static %}
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#101c34">
+<title>{% block title %}فروشگاه پاسارگارد{% endblock %}</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="{% static 'store/store.css' %}">
+</head>
+<body class="{% if user.is_authenticated %}signed-in{% endif %}">
+{% if user.is_authenticated %}
+<aside class="rail">
+<a class="brand" href="{% url 'dashboard' %}"><span class="brand-mark" aria-hidden="true">پ</span><span>فروشگاه پاسارگارد<small>{% if user.is_superuser %}پنل مالک{% else %}پنل نماینده{% endif %}</small></span></a>
+<nav aria-label="منوی اصلی">
+<a href="{% url 'dashboard' %}" {% if request.resolver_match.url_name == 'dashboard' %}aria-current="page"{% endif %}>پیشخوان</a>
+<a href="{% url 'plans' %}" {% if request.resolver_match.url_name == 'plans' %}aria-current="page"{% endif %}>پلن‌ها</a>
+<a href="{% url 'services' %}" {% if request.resolver_match.url_name == 'services' %}aria-current="page"{% endif %}>سرویس‌ها</a>
+{% if user.is_superuser %}
+<a href="{% url 'agents' %}" {% if request.resolver_match.url_name == 'agents' %}aria-current="page"{% endif %}>نماینده‌ها</a>
+<a href="{% url 'topups' %}" {% if request.resolver_match.url_name == 'topups' %}aria-current="page"{% endif %}>درخواست‌های شارژ</a>
+{% else %}
+<a href="{% url 'wallet' %}" {% if request.resolver_match.url_name == 'wallet' %}aria-current="page"{% endif %}>کیف پول</a>
+{% endif %}
+<a href="{% url 'profile' %}" {% if request.resolver_match.url_name == 'profile' %}aria-current="page"{% endif %}>حساب و تلگرام</a>
+</nav>
+<div class="rail-footer"><bdi>{{ user.username }}</bdi><form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="quiet" type="submit">خروج</button></form></div>
+</aside>
+{% endif %}
+<main class="{% if user.is_authenticated %}workspace{% else %}entry{% endif %}">
+{% if messages %}<div class="alerts" aria-live="polite">{% for message in messages %}<p class="notice {{ message.tags }}">{{ message }}</p>{% endfor %}</div>{% endif %}
+{% block content %}{% endblock %}
+</main>
+{% block scripts %}{% endblock %}
+</body>
+</html>

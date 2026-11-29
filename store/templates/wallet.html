@@ -1,0 +1,10 @@
+{% extends "base.html" %}{% load store_format %}
+{% block content %}
+<header class="page-header"><div><h1>کیف پول</h1><p>موجودی {{ account.balance|number }} تومان</p></div></header>
+<section class="panel form-panel"><h2>شارژ کارت‌به‌کارت</h2>
+{% if payment %}<dl><div><dt>کارت مقصد</dt><dd><bdi dir="ltr" class="card-number">{{ payment.card }}</bdi></dd></div><div><dt>صاحب کارت</dt><dd>{{ payment.holder }}</dd></div></dl>
+<p>بعد از انتقال وجه، مبلغ و شماره پیگیری را ثبت کن تا مالک درخواست را بررسی کند.</p>
+<form method="post" enctype="multipart/form-data">{% csrf_token %}{{ form.as_div }}<button class="primary">ارسال درخواست</button></form>
+{% else %}<p class="notice">مالک هنوز کارت مقصد را ثبت نکرده است.</p>{% endif %}</section>
+{% include "topup_table.html" %}{% include "ledger.html" %}
+{% endblock %}

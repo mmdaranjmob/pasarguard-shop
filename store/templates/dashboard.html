@@ -1,0 +1,7 @@
+{% extends "base.html" %}{% load store_format %}
+{% block title %}پیشخوان | پاسارگارد{% endblock %}
+{% block content %}
+<header class="page-header"><div><h1>پیشخوان</h1><p>خلاصه فعالیت فروشگاه</p></div>{% if user.is_superuser %}<a class="button primary" href="{% url 'plan_create' %}">ایجاد پلن</a>{% else %}<a class="button primary" href="{% url 'plans' %}">خرید سرویس</a>{% endif %}</header>
+<div class="stats">{% for label, value in stats %}<article class="stat"><span>{{ label }}</span><strong>{{ value|number }}</strong></article>{% endfor %}</div>
+<section class="panel"><header class="section-header"><h2>آخرین سرویس‌ها</h2><a href="{% url 'services' %}">همه سرویس‌ها</a></header>{% include "service_list.html" %}</section>
+{% endblock %}

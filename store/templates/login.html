@@ -1,0 +1,4 @@
+{% extends "base.html" %}
+{% block content %}<section class="login-panel"><span class="brand-mark" aria-hidden="true">پ</span><h1>فروشگاه پاسارگارد</h1><p>ورود به حساب نمایندگی و مالک</p>
+<form method="post">{% csrf_token %}{{ form.as_div }}{% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}<button type="submit" class="primary">ورود</button></form>
+</section>{% endblock %}

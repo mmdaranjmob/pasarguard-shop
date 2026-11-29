@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block content %}<header class="page-header"><h1>{{ title }}</h1></header>
+<section class="panel form-panel">
+{% if summary %}<p class="form-summary">{{ summary }}</p>{% endif %}
+{% if error %}<p class="notice error">{{ error }}</p>{% endif %}
+{% if form %}<form method="post">{% csrf_token %}{{ form.as_div }}<button class="primary" type="submit">{{ button|default:"ذخیره" }}</button></form>{% endif %}
+</section>{% endblock %}

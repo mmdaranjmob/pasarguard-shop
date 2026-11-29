@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block content %}<header class="page-header"><h1>حساب و تلگرام</h1><a class="button" href="{% url 'password' %}">تغییر رمز</a></header>
+<section class="panel form-panel"><h2>اتصال حساب به تلگرام</h2>
+{% if user.account.telegram_id %}<p>حساب به ربات متصل است.</p><form method="post">{% csrf_token %}<button class="danger" name="action" value="unlink">قطع اتصال</button></form>
+{% elif bot_link %}<p>این لینک ۱۰ دقیقه اعتبار دارد. در تلگرام روی دکمه شروع بزن.</p><a class="button primary" href="{{ bot_link }}" rel="noreferrer">اتصال در تلگرام</a>
+{% elif bot_enabled %}<p>یک لینک اتصال بساز تا بتوانی همین پنل را از داخل ربات باز کنی.</p><form method="post">{% csrf_token %}<button class="primary" name="action" value="link">ساخت لینک اتصال</button></form>
+{% else %}<p>ربات تلگرام هنوز پیکربندی نشده است.</p>{% endif %}</section>{% endblock %}

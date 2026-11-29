@@ -1,0 +1,90 @@
+name: pasarguard-shop
+
+x-app: &app
+  build: .
+  image: pasarguard-shop:local
+  env_file: .env
+  environment:
+    POSTGRES_HOST: db
+    POSTGRES_DB: store
+    POSTGRES_USER: store
+  init: true
+  security_opt:
+    - no-new-privileges:true
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: store
+      POSTGRES_USER: store
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - database:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "store", "-d", "store"]
+      interval: 4s
+      timeout: 3s
+      retries: 15
+
+  migrate:
+    <<: *app
+    command: ["python", "manage.py", "migrate", "--noinput"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    <<: *app
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:${SHOP_LOCAL_PORT:-18080}:8000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - private-media:/app/private-media
+
+  worker:
+    <<: *app
+    restart: unless-stopped
+    command: ["python", "manage.py", "store_worker"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  bot:
+    <<: *app
+    restart: unless-stopped
+    command: ["python", "manage.py", "telegram_bot"]
+    profiles: ["telegram"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  caddy:
+    image: caddy:2.10-alpine
+    restart: unless-stopped
+    profiles: ["https"]
+    environment:
+      STORE_DOMAIN: ${STORE_DOMAIN:?Set STORE_DOMAIN in .env}
+    depends_on:
+      - web
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  database:
+  private-media:
+  caddy-data:
+  caddy-config:

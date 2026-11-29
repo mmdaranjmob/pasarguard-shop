@@ -1,0 +1,4 @@
+{% load store_format %}
+<section class="panel"><header class="section-header"><h2>گردش کیف پول</h2></header><div class="table-scroll"><table>
+<thead><tr><th>شرح</th><th>تغییر (تومان)</th><th>مانده (تومان)</th><th>تاریخ</th></tr></thead>
+<tbody>{% for item in ledger %}<tr><td>{{ item.reference }}</td><td><bdi>{% if item.change > 0 %}+{% endif %}{{ item.change|number }}</bdi></td><td>{{ item.balance_after|number }}</td><td>{{ item.created_at|date:"Y/m/d H:i" }}</td></tr>{% empty %}<tr><td colspan="4" class="empty">گردشی ثبت نشده است.</td></tr>{% endfor %}</tbody></table></div></section>

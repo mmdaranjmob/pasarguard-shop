@@ -1,0 +1,20 @@
+{% extends "base.html" %}{% load store_format %}
+{% block content %}
+<header class="page-header"><div><h1>{{ service.name }}</h1><p>{{ service.plan.name }}{% if user.is_superuser %} · {{ service.account.user.username }}{% endif %}</p></div><a class="button" href="{% url 'service' service.pk %}">به‌روزرسانی وضعیت</a></header>
+{% if live %}<div class="stats"><article class="stat"><span>وضعیت</span><strong>{{ live.status|status_label }}</strong></article><article class="stat"><span>مصرف</span><strong>{{ live.used_traffic|traffic }}</strong></article><article class="stat"><span>سقف حجم</span><strong>{% if live.data_limit %}{{ live.data_limit|traffic }}{% else %}نامحدود{% endif %}</strong></article><article class="stat"><span>اعتبار تا</span><strong>{{ live.expire|api_date|date:"Y/m/d"|default:"—" }}</strong></article></div>{% endif %}
+{% if remote_error %}<p class="notice error">{{ remote_error }}</p>{% endif %}
+{% if subscription %}<section class="panel form-panel"><h2>لینک اشتراک</h2><p class="link-field"><input dir="ltr" readonly aria-label="لینک اشتراک" value="{{ subscription }}" id="subscription"><button type="button" data-copy="subscription">کپی</button></p></section>{% endif %}
+{% if service.remote_id and not pending %}
+<section class="panel form-panel"><h2>مدیریت سرویس</h2>
+<p>هر گیگ اضافه {{ service.plan.extra_gib_price|number }} تومان · ریست مصرف {{ service.plan.reset_price|number }} تومان{% if user.is_superuser %} · عملیات مالک رایگان است{% endif %}</p>
+<p>کاهش حجم مبلغی به کیف پول برنمی‌گرداند. ریست، مصرف را صفر می‌کند.</p>
+<form method="post" id="service-action">{% csrf_token %}{{ form.request_id }}{{ form.rates }}{{ form.errors }}
+<div><label for="id_kind">عملیات</label><select id="id_kind" name="kind" required>{% for kind, label in operation_kinds %}<option value="{{ kind }}" {% if form.kind.value == kind %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+<div id="volume-field"><label for="{{ form.gib.id_for_label }}">مقدار افزایش یا کاهش (گیگابایت)</label>{{ form.gib }}</div>
+<button class="primary" type="submit">ثبت تغییر</button></form></section>
+{% elif pending %}<p class="notice">یک عملیات در حال پردازش یا بررسی است.</p>{% endif %}
+<section class="panel"><header class="section-header"><h2>عملیات اخیر</h2></header><div class="table-scroll"><table>
+<thead><tr><th>عملیات</th><th>وضعیت</th><th>هزینه (تومان)</th><th>جزئیات</th></tr></thead>
+<tbody>{% for op in ops %}<tr><td>{{ op.get_kind_display }}</td><td><span class="badge {{ op.status }}">{{ op.get_status_display }}</span></td><td>{{ op.cost|number }}</td><td>{{ op.detail|default:"—" }}{% if user.is_superuser and op.status == 'review' %}<form class="inline review" method="post" action="{% url 'resolve' op.pk %}">{% csrf_token %}<button name="resolution" value="done">ثبت انجام‌شده</button><button class="danger" name="resolution" value="failed">ثبت ناموفق و بازگشت هزینه</button></form>{% endif %}</td></tr>{% empty %}<tr><td class="empty" colspan="4">عملیاتی ثبت نشده است.</td></tr>{% endfor %}</tbody></table></div></section>
+{% endblock %}
+{% block scripts %}{% load static %}<script src="{% static 'store/store.js' %}" defer></script>{% endblock %}

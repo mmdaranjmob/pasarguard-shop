@@ -1,0 +1,6 @@
+**
+!requirements.txt
+!manage.py
+!store/
+!store/**
+store/**/__pycache__/

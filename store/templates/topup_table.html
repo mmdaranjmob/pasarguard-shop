@@ -1,0 +1,10 @@
+{% load store_format %}
+<section class="panel"><header class="section-header"><h2>{% if can_review %}فهرست درخواست‌ها{% else %}سوابق شارژ{% endif %}</h2></header><div class="table-scroll"><table>
+<thead><tr>{% if user.is_superuser %}<th>نماینده</th>{% endif %}<th>مبلغ (تومان)</th><th>پیگیری</th><th>وضعیت</th><th>تاریخ</th><th>رسید و یادداشت</th></tr></thead>
+<tbody>{% for topup in topups %}<tr>
+{% if user.is_superuser %}<td><a href="{% url 'agent' topup.account.pk %}"><bdi>{{ topup.account.user.username }}</bdi></a></td>{% endif %}
+<td>{{ topup.amount|number }}</td><td><bdi>{{ topup.reference }}</bdi></td><td><span class="badge {{ topup.status }}">{{ topup.get_status_display }}</span></td><td>{{ topup.created_at|date:"Y/m/d" }}</td>
+<td>{% if topup.receipt %}<a href="{% url 'receipt' topup.pk %}">دریافت رسید</a>{% endif %}{% if topup.note %}<p>{{ topup.note }}</p>{% endif %}
+{% if can_review and topup.status == 'pending' %}<form class="inline review" method="post" action="{% url 'topup_review' topup.pk %}">
+{% csrf_token %}<input name="note" maxlength="240" placeholder="یادداشت بررسی" aria-label="یادداشت بررسی"><button type="submit" name="decision" value="approve">تأیید</button><button class="danger" type="submit" name="decision" value="reject">رد</button></form>{% endif %}</td></tr>
+{% empty %}<tr><td colspan="6" class="empty">درخواست شارژی وجود ندارد.</td></tr>{% endfor %}</tbody></table></div></section>

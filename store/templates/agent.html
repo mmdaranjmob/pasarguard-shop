@@ -1,0 +1,8 @@
+{% extends "base.html" %}{% load store_format %}
+{% block content %}<header class="page-header"><div><h1><bdi>{{ account.user.username }}</bdi></h1><p>موجودی {{ account.balance|number }} تومان</p></div>
+<div class="inline"><a class="button" href="{% url 'agent_password' account.pk %}">تنظیم رمز</a><form method="post" action="{% url 'agent_status' account.pk %}">{% csrf_token %}
+{% if account.user.is_active %}<button class="danger" name="active" value="0">تعلیق حساب</button>{% else %}<button name="active" value="1">فعال‌سازی حساب</button>{% endif %}
+</form></div></header>
+<section class="panel form-panel"><h2>اصلاح موجودی</h2><p>برای کم کردن موجودی، مبلغ منفی وارد کن.</p><form method="post">{% csrf_token %}{{ form.as_div }}<button class="primary">ثبت اصلاح</button></form></section>
+{% include "topup_table.html" %}{% include "ledger.html" %}
+{% endblock %}

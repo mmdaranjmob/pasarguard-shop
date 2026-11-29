@@ -1,0 +1,3 @@
+{% load store_format %}
+<div class="table-scroll"><table><thead><tr><th>نام سرویس</th><th>پلن</th>{% if user.is_superuser %}<th>حساب</th>{% endif %}<th>تاریخ ایجاد</th><th>جزئیات</th></tr></thead>
+<tbody>{% for item in services %}<tr><td><strong>{{ item.name }}</strong></td><td>{{ item.plan.name }}</td>{% if user.is_superuser %}<td><bdi>{{ item.account.user.username }}</bdi></td>{% endif %}<td>{{ item.created_at|date:"Y/m/d" }}</td><td><a href="{% url 'service' item.pk %}">مدیریت</a></td></tr>{% empty %}<tr><td colspan="5" class="empty">سرویسی پیدا نشد.</td></tr>{% endfor %}</tbody></table></div>

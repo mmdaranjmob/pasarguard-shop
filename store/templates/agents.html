@@ -1,0 +1,6 @@
+{% extends "base.html" %}{% load store_format %}
+{% block content %}<header class="page-header"><h1>نماینده‌ها</h1><a class="button primary" href="{% url 'agent_create' %}">ایجاد نماینده</a></header>
+<section class="panel"><div class="table-scroll"><table>
+<thead><tr><th>نام کاربری</th><th>موجودی (تومان)</th><th>وضعیت حساب</th><th>جزئیات</th></tr></thead>
+<tbody>{% for account in accounts %}<tr><td><bdi>{{ account.user.username }}</bdi></td><td>{{ account.balance|number }}</td><td>{% if account.user.is_active %}فعال{% else %}تعلیق‌شده{% endif %}</td><td><a href="{% url 'agent' account.pk %}">مدیریت</a></td></tr>
+{% empty %}<tr><td colspan="4" class="empty">نماینده‌ای ثبت نشده است.</td></tr>{% endfor %}</tbody></table></div></section>{% endblock %}

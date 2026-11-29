@@ -1,0 +1,4 @@
+{% extends "base.html" %}{% load static %}
+{% block content %}<section class="login-panel"><span class="brand-mark" aria-hidden="true">پ</span><h1>فروشگاه پاسارگارد</h1>
+<p id="telegram-status" aria-live="polite">در حال بررسی ورود تلگرام…</p><form id="telegram-login" method="post" action="{% url 'miniapp_login' %}">{% csrf_token %}</form><a class="button" href="{% url 'login' %}">ورود با رمز</a></section>{% endblock %}
+{% block scripts %}<script src="https://telegram.org/js/telegram-web-app.js"></script><script src="{% static 'store/miniapp.js' %}" defer></script>{% endblock %}
