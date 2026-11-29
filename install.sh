@@ -41,12 +41,31 @@ if ! docker compose version >/dev/null 2>&1; then
 fi
 docker info >/dev/null
 
+read_store_domain() {
+  local LC_ALL=C.UTF-8
+  local padding input
+  # Trim whitespace and invisible direction markers that can accompany pasted text.
+  printf -v padding '%b' ' \t\r\u00a0\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069\ufeff'
+  local hostname_pattern='^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$'
+  while IFS= read -er -p 'Public store domain (e.g. shop.example.com): ' input; do
+    input=${input#"${input%%[!$padding]*}"}
+    input=${input%"${input##*[!$padding]}"}
+    input=${input,,}
+    input=${input#https://}
+    input=${input#http://}
+    input=${input%/}
+    if [[ ${#input} -le 253 && "$input" =~ $hostname_pattern ]]; then
+      domain=$input
+      return 0
+    fi
+    printf '%s\n' 'Enter a valid domain, for example shop.example.com, without a port or path.' >&2
+  done
+  printf '%s\n' 'No domain was provided. Run the installer again in an interactive terminal.' >&2
+  return 1
+}
+
 if [[ ! -f .env ]]; then
-  read -r -p 'Public store domain (e.g. shop.example.com): ' domain
-  if [[ ! "$domain" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?\.[A-Za-z]{2,}$ ]]; then
-    printf '%s\n' 'Enter a domain without https://, port or path.' >&2
-    exit 1
-  fi
+  read_store_domain
   read -r -p 'PasarGuard API base URL (e.g. https://panel.example.com): ' panel
   panel_pattern='^https?://([A-Za-z0-9.-]+|\[[a-fA-F0-9:]+\])(:[0-9]+)?(/[A-Za-z0-9._~/%-]*)?$'
   if [[ ! "$panel" =~ $panel_pattern ]]; then
