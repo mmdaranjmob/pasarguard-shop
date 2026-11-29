@@ -41,15 +41,20 @@ if ! docker compose version >/dev/null 2>&1; then
 fi
 docker info >/dev/null
 
-read_store_domain() {
+trim_prompt_input() {
   local LC_ALL=C.UTF-8
-  local padding input
+  local padding input=$1
   # Trim whitespace and invisible direction markers that can accompany pasted text.
   printf -v padding '%b' ' \t\r\u00a0\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069\ufeff'
+  input=${input#"${input%%[!$padding]*}"}
+  printf '%s' "${input%"${input##*[!$padding]}"}"
+}
+
+read_store_domain() {
+  local input
   local hostname_pattern='^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$'
   while IFS= read -er -p 'Public store domain (e.g. shop.example.com): ' input; do
-    input=${input#"${input%%[!$padding]*}"}
-    input=${input%"${input##*[!$padding]}"}
+    input=$(trim_prompt_input "$input")
     input=${input,,}
     input=${input#https://}
     input=${input#http://}
@@ -64,14 +69,28 @@ read_store_domain() {
   return 1
 }
 
+read_panel_url() {
+  local input
+  local panel_pattern='^https?://([A-Za-z0-9.-]+|\[[a-fA-F0-9:]+\])(:[0-9]+)?(/[A-Za-z0-9._~/%-]*)?$'
+  while IFS= read -er -p 'PasarGuard API base URL (e.g. https://panel.example.com): ' input; do
+    input=$(trim_prompt_input "$input")
+    case "$input" in
+      *://*) ;;
+      *) input="https://$input" ;;
+    esac
+    if [[ "$input" =~ $panel_pattern ]]; then
+      panel=${input%/}
+      return 0
+    fi
+    printf '%s\n' 'Enter a valid PasarGuard base URL, for example https://panel.example.com:2087. Omit credentials, query strings and fragments.' >&2
+  done
+  printf '%s\n' 'No PasarGuard URL was provided. Run the installer again in an interactive terminal.' >&2
+  return 1
+}
+
 if [[ ! -f .env ]]; then
   read_store_domain
-  read -r -p 'PasarGuard API base URL (e.g. https://panel.example.com): ' panel
-  panel_pattern='^https?://([A-Za-z0-9.-]+|\[[a-fA-F0-9:]+\])(:[0-9]+)?(/[A-Za-z0-9._~/%-]*)?$'
-  if [[ ! "$panel" =~ $panel_pattern ]]; then
-    printf '%s\n' 'Enter a valid PasarGuard URL without credentials or a query string.' >&2
-    exit 1
-  fi
+  read_panel_url
   read -r -s -p 'PasarGuard API key: ' api_key
   printf '\n'
   if [[ ! "$api_key" =~ ^[A-Za-z0-9._-]+$ ]]; then
@@ -112,7 +131,7 @@ PUBLIC_URL=https://$domain
 DJANGO_ALLOWED_HOSTS=$domain
 DJANGO_SECRET_KEY=$django_key
 POSTGRES_PASSWORD=$database_key
-PASARGUARD_URL=${panel%/}
+PASARGUARD_URL=$panel
 PASARGUARD_API_KEY=$api_key
 TELEGRAM_BOT_USERNAME=$bot_name
 TELEGRAM_BOT_TOKEN=$bot_token
