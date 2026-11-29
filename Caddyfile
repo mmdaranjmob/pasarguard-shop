@@ -1,4 +1,9 @@
 {$STORE_DOMAIN} {
+	tls {
+		issuer acme {
+			dir https://acme-v02.api.letsencrypt.org/directory
+		}
+	}
 	request_body {
 		max_size 6MB
 	}

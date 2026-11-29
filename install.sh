@@ -72,7 +72,7 @@ if [[ ! -f .env ]]; then
     fi
     profiles='telegram'
   fi
-  read -r -p 'Use automatic HTTPS with Caddy on ports 80/443? [Y/n]: ' use_caddy
+  read -r -p "Use automatic HTTPS with Let's Encrypt (Caddy on ports 80/443)? [Y/n]: " use_caddy
   if [[ "${use_caddy,,}" != n && "${use_caddy,,}" != no ]]; then
     profiles="${profiles:+$profiles,}https"
     if command -v ss >/dev/null 2>&1 && ss -H -ltn '( sport = :80 or sport = :443 )' | grep -q .; then
