@@ -6,16 +6,15 @@
 
 [باز کردن اسکریپت نصب خودکار](https://github.com/mmdaranjmob/pasarguard-shop/blob/main/install.sh)
 
-مخزن خصوصی است. با حساب GitHub دارای دسترسی، پروژه را روی سرور دریافت کن. اگر GitHub CLI نصب است:
+مخزن عمومی است. روی سرور Ubuntu این دستورها را اجرا کن:
 
 ```bash
-gh auth login
-gh repo clone mmdaranjmob/pasarguard-shop
+git clone https://github.com/mmdaranjmob/pasarguard-shop.git
 cd pasarguard-shop
 sudo bash install.sh
 ```
 
-می‌توانی مخزن را با [SSH یا HTTPS احراز‌شده](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) هم دریافت کنی یا فایل ZIP را از GitHub دانلود و استخراج کنی. بعد از دریافت مخزن، خط آخر همان نصب خودکار را اجرا می‌کند.
+اگر قبلاً پروژه را دریافت کرده‌ای، از داخل پوشه همان پروژه `git pull --ff-only` را اجرا کن و سپس `sudo bash install.sh` را بزن. برای دریافت بدون Git هم می‌توانی فایل ZIP را دانلود و استخراج کنی و نصب‌کننده را از داخل پوشه استخراج‌شده اجرا کنی. [دانلود ZIP](https://github.com/mmdaranjmob/pasarguard-shop/archive/refs/heads/main.zip)
 
 نصب‌کننده Docker Compose را در صورت نیاز از مخازن Ubuntu نصب می‌کند، اتصال به پاسارگارد و تنظیمات اختیاری ربات را می‌پرسد، PostgreSQL را راه می‌اندازد و حساب اولیه مالک را ایجاد می‌کند. رمز مالک، کلید API و توکن ربات هنگام تایپ نمایش داده نمی‌شوند. تنظیمات در فایل محلی `.env` با دسترسی ۶۰۰ ذخیره می‌شوند. اجرای دوباره از همان تنظیمات و داده‌ها استفاده می‌کند.
 
